@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<!--
+  NextLink 3.0 movies — busca de filmes por frase/tema, canvas de 3 zonas
+  v0.2 — busca por frase livre (extração de termos, sem IA), redesign estilo macOS,
+         dock flutuante no lugar do filmstrip, caixa de "achar parecidos" por arrastar
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NextLink 3.0 movies</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#ffffff;
+    --bg-elev:#f1f4f8;
+    --bg-elev-2:#e4e9f0;
+    --ink:#1a2233;
+    --ink-dim:#5c6675;
+    --ink-faint:#8992a1;
+    --spotlight:#e8781f;
+    --spotlight-ink:#ffffff;
+    --blue:#2b6cb0;
+    --glass:rgba(241,244,249,0.75);
+    --glass-border:rgba(26,34,51,0.10);
+    --radius-lg:20px;
+    --radius-md:14px;
+    --shadow-soft:0 10px 30px rgba(26,34,51,0.10);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;min-height:100vh;}
+  body{
+    background:
+      radial-gradient(ellipse 900px 560px at 50% -8%, rgba(43,108,176,0.07), transparent 60%),
+      var(--bg);
+    color:var(--ink);
+    font-family:'Manrope',-apple-system,BlinkMacSystemFont,sans-serif;
+    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+    padding-bottom:120px;
+  }
+  a{ color:var(--spotlight); }
+  button{ font-family:inherit; cursor:pointer; }
+  input{ font-family:inherit; }
+
+  /* topbar */
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between;
+    max-width:1100px; margin:0 auto; padding:24px 24px 6px;
+  }
+  .wordmark{ display:flex; align-items:baseline; gap:7px; }
+  .wordmark .brand-main{ font-size:19px; font-weight:800; letter-spacing:-.01em; color:var(--ink); }
+  .wordmark .brand-sub{ font-size:13px; font-weight:500; color:var(--ink-faint); }
+  .icon-btn{
+    background:var(--glass); border:1px solid var(--glass-border); color:var(--ink-dim);
+    width:34px; height:34px; border-radius:50%; font-size:16px; line-height:1;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .icon-btn:hover{ color:var(--ink); border-color:var(--ink-dim); }
+
+  /* search */
+  .search-wrap{ max-width:1100px; margin:20px auto 6px; padding:0 24px; }
+  .search-glass{
+    display:flex; align-items:center; gap:10px;
+    background:var(--glass); border:1px solid var(--glass-border);
+    backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
+    border-radius:999px; padding:8px 8px 8px 24px;
+    max-width:620px; margin:0 auto; box-shadow:var(--shadow-soft);
+  }
+  .search-glass input{
+    flex:1; background:none; border:none; outline:none; color:var(--ink); font-size:15px;
+    min-width:0;
+  }
+  .search-glass input::placeholder{ color:var(--ink-faint); }
+  .search-glass button{
+    background:var(--spotlight); color:var(--spotlight-ink); border:none;
+    padding:10px 20px; border-radius:999px; font-weight:700; font-size:14px;
+    white-space:nowrap;
+  }
+  .search-glass button:disabled{ opacity:.55; cursor:default; }
+  .tag-row{
+    display:flex; gap:8px; flex-wrap:wrap; justify-content:center;
+    max-width:620px; margin:14px auto 0; min-height:26px;
+  }
+  .tag-chip{
+    font-size:12px; padding:4px 12px; border-radius:999px;
+    background:rgba(232,120,31,0.14); color:var(--spotlight);
+    border:1px solid rgba(232,120,31,0.25);
+  }
+  .search-hint{
+    text-align:center; font-size:12px; color:var(--ink-faint); margin-top:10px;
+    max-width:620px; margin-left:auto; margin-right:auto;
+  }
+
+  /* seed box — arraste um filme aqui pra achar parecidos */
+  .seed-box{
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+    width:98px; aspect-ratio:2/3; margin:16px auto 0; padding:10px;
+    border-radius:var(--radius-md); border:2px dashed var(--glass-border);
+    color:var(--ink-faint); font-size:10.5px; text-align:center; line-height:1.3;
+    transition:background .2s, border-color .2s, color .2s;
+  }
+  .seed-box .seed-icon{ font-size:20px; opacity:.7; }
+  .seed-box.drag-over{
+    border-color:var(--spotlight); border-style:solid; color:var(--spotlight);
+    background:rgba(232,120,31,0.08);
+  }
+  .seed-box.seeding{ color:var(--spotlight); border-color:rgba(232,120,31,0.4); }
+
+  /* canvas: esquerda / direita — divisórias estilo Kanban */
+  .canvas{
+    display:grid; grid-template-columns:1fr 1fr; gap:0;
+    max-width:1100px; margin:34px auto 26px; padding:0 24px;
+    min-height:260px;
+  }
+  .zone{ display:flex; flex-direction:column; gap:16px; padding:0 24px; }
+  .zone-esquerda{ border-right:1px solid var(--glass-border); }
+  .zone-label{
+    font-size:12px; letter-spacing:.02em; color:var(--ink-dim); font-weight:700;
+    padding-bottom:10px; border-bottom:1px solid var(--glass-border);
+  }
+  .zone-esquerda .zone-label{ text-align:left; }
+  .zone-direita .zone-label{ text-align:right; }
+  .zone-body{ display:flex; flex-wrap:wrap; gap:16px; align-content:flex-start; min-height:170px; }
+  .zone-esquerda .zone-body{ justify-content:flex-start; }
+  .zone-direita .zone-body{ justify-content:flex-end; }
+  .zone.drag-over{ background:var(--glass); }
+  .filmstrip.drag-over{ background:rgba(232,120,31,0.10); }
+
+  /* card */
+  .card{
+    position:relative; width:98px; aspect-ratio:2/3; border-radius:var(--radius-md); overflow:hidden;
+    background:var(--bg-elev); border:1px solid var(--glass-border);
+    cursor:grab; flex-shrink:0; touch-action:none;
+    transition:opacity .2s, box-shadow .2s, transform .2s;
+    animation:cardIn .35s cubic-bezier(.2,.8,.2,1) both;
+  }
+  .card:active{ cursor:grabbing; }
+  .card:hover{ box-shadow:var(--shadow-soft); transform:translateY(-2px); }
+  .card img{ width:100%; height:100%; object-fit:cover; display:block; background:var(--bg-elev-2); }
+  .card .pct{
+    position:absolute; bottom:6px; right:6px; font-family:'JetBrains Mono',monospace;
+    font-size:11px; font-weight:700; padding:1px 5px; border-radius:5px;
+    background:rgba(20,20,22,0.8); color:var(--spotlight);
+  }
+  @keyframes cardIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:translateY(0);} }
+  @media (prefers-reduced-motion: reduce){ .card{ animation:none; } }
+
+  .empty-msg{ color:var(--ink-faint); font-size:13px; padding:20px 0; }
+
+  /* dock — inspirado no Dock do macOS */
+  .filmstrip{
+    position:fixed; left:0; right:0; bottom:18px; z-index:40;
+    display:flex; justify-content:center; padding:0 24px;
+  }
+  .dock-inner{
+    display:flex; align-items:flex-end; gap:10px; max-width:calc(100% - 48px);
+    background:rgba(255,255,255,0.6);
+    border:1px solid var(--glass-border);
+    backdrop-filter:blur(24px) saturate(1.4); -webkit-backdrop-filter:blur(24px) saturate(1.4);
+    border-radius:26px; padding:10px 14px; box-shadow:0 16px 40px rgba(26,34,51,0.16);
+  }
+  .doc-label{
+    position:absolute; bottom:100%; left:50%; transform:translateX(-50%); margin-bottom:8px;
+    color:var(--ink-faint); font-size:11.5px; white-space:nowrap; letter-spacing:.02em;
+  }
+  .filmstrip.drag-over .dock-inner{ border-color:rgba(232,120,31,0.5); background:rgba(255,255,255,0.85); }
+  .filmstrip-track{
+    display:flex; align-items:flex-end; gap:10px; overflow-x:auto; max-width:100%;
+    scrollbar-width:thin; scrollbar-color:rgba(26,34,51,0.2) transparent;
+  }
+  .filmstrip-track .card{
+    width:64px; border-radius:12px; box-shadow:0 4px 10px rgba(26,34,51,0.18);
+    transition:transform .15s ease, box-shadow .15s ease;
+  }
+  .filmstrip-track .card:hover{ transform:translateY(-10px) scale(1.12); box-shadow:0 14px 24px rgba(26,34,51,0.22); }
+  .filmstrip-track .card .pct{ font-size:9.5px; padding:0 4px; bottom:3px; right:3px; }
+
+  /* drag ghost */
+  .ghost-card{
+    position:fixed; pointer-events:none; z-index:999; display:none;
+    border-radius:10px; overflow:hidden; box-shadow:0 16px 32px rgba(26,34,51,0.35);
+    transform:translate(-50%,-50%) scale(1.06);
+  }
+  .ghost-card img{ width:100%; height:100%; object-fit:cover; display:block; }
+
+  /* modal */
+  .modal-overlay{
+    position:fixed; inset:0; background:rgba(20,26,38,0.45); display:none;
+    align-items:center; justify-content:center; z-index:1000; padding:20px;
+    backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+  }
+  .modal-overlay.open{ display:flex; }
+  .modal-card{
+    background:var(--bg-elev); border:1px solid var(--glass-border); border-radius:var(--radius-lg);
+    max-width:540px; width:100%; max-height:86vh; overflow-y:auto; padding:28px; position:relative;
+    box-shadow:var(--shadow-soft);
+  }
+  .modal-card .icon-btn{ position:absolute; top:14px; right:14px; }
+  .modal-head{ display:flex; gap:16px; margin-bottom:14px; padding-right:30px; }
+  .modal-poster{ width:110px; aspect-ratio:2/3; object-fit:cover; border-radius:var(--radius-md); background:var(--bg-elev-2); flex-shrink:0; }
+  .modal-head h2{ font-weight:800; font-size:21px; letter-spacing:-.01em; margin:2px 0 4px; }
+  .modal-year{ color:var(--ink-faint); font-weight:500; }
+  .modal-genres{ color:var(--ink-dim); font-size:13px; margin:0 0 12px; }
+  .modal-badges{ display:flex; gap:8px; flex-wrap:wrap; }
+  .badge-tmdb, .badge-imdb{
+    font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700; padding:3px 9px; border-radius:6px;
+  }
+  .badge-tmdb{ background:rgba(43,108,176,0.13); color:var(--blue); }
+  .badge-imdb{ background:rgba(232,120,31,0.16); color:var(--spotlight); }
+  .badge-hint{ font-size:11px; color:var(--ink-faint); align-self:center; }
+  .modal-overview{ font-size:14px; line-height:1.65; color:var(--ink-dim); }
+
+  @media (max-width:760px){
+    .canvas{ grid-template-columns:1fr; }
+    .zone-direita .zone-label{ text-align:left; }
+    .zone-direita .zone-body{ justify-content:flex-start; }
+    .modal-head{ flex-direction:column; }
+    .modal-poster{ width:96px; }
+    .filmstrip{ bottom:10px; }
+    .dock-inner{ padding:8px 10px; border-radius:22px; }
+    .filmstrip-track .card{ width:52px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wordmark"><span class="brand-main">NextLink 3.0</span><span class="brand-sub">movies</span></div>
+</header>
+
+<div class="search-wrap">
+  <div class="search-glass">
+    <input id="searchInput" type="text" placeholder="conta a história que você lembra, ou só solta umas palavras...">
+    <button id="searchBtn">Buscar</button>
+  </div>
+  <div id="tagRow" class="tag-row"></div>
+  <p class="search-hint">pode escrever frase corrida — a busca separa o que importa sozinha</p>
+  <div id="seedBox" class="seed-box" data-zone="seed">
+    <span class="seed-icon">⟲</span><span class="seed-text">solte um filme aqui pra achar parecidos</span>
+  </div>
+</div>
+
+<main class="canvas">
+  <section id="esquerda" class="zone zone-esquerda" data-zone="esquerda">
+    <span class="zone-label">aleatórios · mesmo universo</span>
+    <div class="zone-body" id="esquerdaBody"></div>
+  </section>
+  <section id="direita" class="zone zone-direita" data-zone="direita">
+    <span class="zone-label">relacionados · abaixo de 70%</span>
+    <div class="zone-body" id="direitaBody"></div>
+  </section>
+</main>
+
+<footer id="doc" class="filmstrip" data-zone="doc">
+  <span class="doc-label">seus 10 mais próximos · 71–100%</span>
+  <div class="dock-inner">
+    <div class="filmstrip-track" id="docBody"></div>
+  </div>
+</footer>
+
+<div id="modal" class="modal-overlay">
+  <div class="modal-card">
+    <button id="closeModal" class="icon-btn" aria-label="Fechar">&times;</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div id="ghostCard" class="ghost-card"></div>
+
+<script>
+(function(){
+  'use strict';
+
+  var TMDB_BASE = '/api/tmdb';
+  var IMG_BASE = 'https://image.tmdb.org/t/p/w300';
+  var OMDB_BASE = '/api/omdb';
+
+  var genreMap = {};
+  var currentTags = [];
+  var boostedGenres = {};
+  var state = { doc: [], direita: [], esquerda: [] };
+  var poolCache = new Map();
+
+  function normalize(str){
+    return (str || '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  function escapeHtml(s){
+    return (s || '').replace(/[&<>"']/g, function(c){
+      return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c];
+    });
+  }
+  function shuffle(arr){
+    for (var i = arr.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  // ---------- extração de termos de uma frase livre ----------
+  var STOPWORDS = new Set([
+    'a','o','as','os','um','uma','uns','umas','de','do','da','dos','das','em','no','na','nos','nas',
+    'por','pra','para','com','sem','sobre','que','quem','qual','quais','e','ou','mas','se','sua','seu',
+    'suas','seus','minha','meu','minhas','meus','teu','tua','teus','tuas','era','eram','foi','foram','ser',
+    'estar','esta','está','estao','estão','tem','têm','havia','ha','há','mais','menos','muito','muita',
+    'muitos','muitas','como','quando','onde','isso','essa','esse','essas','esses','aquele','aquela',
+    'aqueles','aquelas','este','esta','estes','estas','isto','la','lá','aqui','nao','não','sim','tambem',
+    'também','ja','já','ainda','so','só','apenas','entre','ate','até','depois','antes','sempre','nunca',
+    'todo','toda','todos','todas','alguem','alguém','algo','nada','ninguem','ninguém','cada','qualquer',
+    'outro','outra','outros','outras','mesmo','mesma','tao','tão','tanto','tanta','pelo','pela','pelos',
+    'pelas','num','numa','nesse','nessa','neste','nesta','dele','dela','deles','delas','nele','nela',
+    'neles','nelas','filme','filmes','historia','história','historinha','sobre','the','and','of','to','in',
+    'is','it','uma','um'
+  ]);
+  function extractTerms(raw, max){
+    var lower = (raw || '').toLowerCase();
+    var words = lower.replace(/[.,!?;:()"'\-–—]/g, ' ').split(/\s+/).filter(Boolean);
+    var seen = new Set();
+    var terms = [];
+    words.forEach(function(w){
+      if (w.length < 3) return;
+      var key = normalize(w);
+      if (STOPWORDS.has(key)) return;
+      if (seen.has(key)) return;
+      seen.add(key);
+      terms.push(w);
+    });
+    return terms.slice(0, max || 8);
+  }
+
+  // ---------- API (via proxy — o navegador nunca vê nenhuma chave) ----------
+  function fetchGenres(){
+    if (Object.keys(genreMap).length) return Promise.resolve(genreMap);
+    return fetch(TMDB_BASE + '/genre/movie/list?language=pt-BR')
+      .then(function(res){ return res.json(); })
+      .then(function(data){
+        (data.genres || []).forEach(function(g){ genreMap[g.id] = normalize(g.name); });
+        return genreMap;
+      });
+  }
+  function searchByTag(tag){
+    return fetch(TMDB_BASE + '/search/movie?language=pt-BR&query=' + encodeURIComponent(tag))
+      .then(function(res){
+        if (!res.ok) return { results: [] };
+        return res.json();
+      })
+      .then(function(data){ return data.results || []; });
+  }
+  function discoverByGenre(genreId, page){
+    return fetch(TMDB_BASE + '/discover/movie?language=pt-BR&with_genres=' + genreId + '&sort_by=popularity.desc&page=' + page)
+      .then(function(res){ return res.ok ? res.json() : { results: [] }; })
+      .then(function(data){ return data.results || []; });
+  }
+  function fetchMovieDetails(id){
+    return fetch(TMDB_BASE + '/movie/' + id + '?language=pt-BR')
+      .then(function(res){ return res.ok ? res.json() : null; })
+      .catch(function(){ return null; });
+  }
+  function fetchImdbRating(imdbId){
+    if (!imdbId) return Promise.resolve(null);
+    return fetch(OMDB_BASE + '?i=' + imdbId)
+      .then(function(res){ return res.json(); })
+      .then(function(data){
+        if (!data || data.Response === 'False') return null;
+        var rt = (data.Ratings || []).find(function(r){ return r.Source === 'Rotten Tomatoes'; });
+        return { imdb: data.imdbRating, rt: rt ? rt.Value : null };
+      })
+      .catch(function(){ return null; });
+  }
+
+  // ---------- score ----------
+  function scoreMovie(movie, tags){
+    var score = 0;
+    var title = normalize(movie.title);
+    var overview = normalize(movie.overview);
+    var genres = (movie.genre_ids || []).map(function(id){ return genreMap[id] || ''; });
+    tags.forEach(function(t){
+      var nt = normalize(t);
+      if (!nt) return;
+      if (genres.some(function(g){ return g && (g.indexOf(nt) !== -1 || nt.indexOf(g) !== -1); })) score += 30;
+      if (title.indexOf(nt) !== -1) score += 20;
+      if (overview.indexOf(nt) !== -1) score += 10;
+      if (movie._matchedTags && movie._matchedTags.has(nt)) score += 12;
+    });
+    (movie.genre_ids || []).forEach(function(id){ if (boostedGenres[id]) score += boostedGenres[id]; });
+    score += Math.min((movie.popularity || 0) / 50, 5);
+    return score;
+  }
+  function rankToDocPct(i, total){
+    if (total <= 1) return 100;
+    var span = Math.min(total, 10) - 1 || 1;
+    return Math.round(100 - (i * (100 - 71)) / span);
+  }
+  function rankToDirPct(i, total){
+    if (total <= 1) return 60;
+    var span = total - 1 || 1;
+    return Math.round(69 - (i * (69 - 20)) / span);
+  }
+
+  // ---------- pipeline ----------
+  function runSearch(){
+    var raw = document.getElementById('searchInput').value;
+    var tags = extractTerms(raw);
+    if (!tags.length) return;
+    performSearch(tags);
+  }
+
+  function performSearch(tags){
+    currentTags = tags;
+    boostedGenres = {};
+    renderTagRow(tags);
+    setLoading(true);
+
+    fetchGenres().then(function(){
+      var pool = new Map();
+      return tags.reduce(function(chain, tag){
+        return chain.then(function(){
+          return searchByTag(tag).then(function(results){
+            results.forEach(function(m){
+              if (!pool.has(m.id)) pool.set(m.id, m);
+              var mv = pool.get(m.id);
+              mv._matchedTags = mv._matchedTags || new Set();
+              mv._matchedTags.add(normalize(tag));
+            });
+          });
+        });
+      }, Promise.resolve()).then(function(){ return pool; });
+    }).then(function(pool){
+      if (!pool.size){
+        document.getElementById('docBody').innerHTML = '';
+        document.getElementById('direitaBody').innerHTML = '';
+        document.getElementById('esquerdaBody').innerHTML = '<p class="empty-msg">Nenhum filme encontrado — tenta outras palavras.</p>';
+        setLoading(false);
+        return null;
+      }
+      var scored = Array.from(pool.values()).map(function(m){
+        var copy = Object.assign({}, m, { score: scoreMovie(m, tags) });
+        copy._matchedTags = m._matchedTags;
+        return copy;
+      });
+      scored.sort(function(a, b){ return b.score - a.score; });
+
+      var docList = scored.slice(0, 10);
+      var restList = scored.slice(10, 30);
+      docList.forEach(function(m, i){ m.pct = rankToDocPct(i, docList.length); });
+      restList.forEach(function(m, i){ m.pct = rankToDirPct(i, restList.length); });
+      scored.forEach(function(m){ poolCache.set(m.id, m); });
+
+      var genreCounts = {};
+      docList.forEach(function(m){ (m.genre_ids || []).forEach(function(g){ genreCounts[g] = (genreCounts[g] || 0) + 1; }); });
+      var topGenre = Object.keys(genreCounts).sort(function(a, b){ return genreCounts[b] - genreCounts[a]; })[0];
+
+      var esquerdaPromise = topGenre
+        ? discoverByGenre(topGenre, 1 + Math.floor(Math.random() * 3))
+        : Promise.resolve([]);
+
+      return esquerdaPromise.then(function(esqRaw){
+        var usedIds = new Set(docList.map(function(m){ return m.id; }).concat(restList.map(function(m){ return m.id; })));
+        var esqFiltered = esqRaw.filter(function(m){ return !usedIds.has(m.id); });
+        shuffle(esqFiltered);
+        var esquerdaList = esqFiltered.slice(0, 8);
+        esquerdaList.forEach(function(m){ poolCache.set(m.id, m); });
+
+        state.doc = docList;
+        state.direita = restList;
+        state.esquerda = esquerdaList;
+        renderAll();
+        setLoading(false);
+      });
+    }).catch(function(err){
+      setLoading(false);
+      var msg = (err && err.message) ? err.message : String(err);
+      document.getElementById('esquerdaBody').innerHTML = '<p class="empty-msg">Deu erro na busca: ' + escapeHtml(msg) + '</p>';
+    });
+  }
+
+  function seedFromMovie(movie){
+    var seedBox = document.getElementById('seedBox');
+    var seedText = seedBox.querySelector('.seed-text');
+    var genreNames = (movie.genre_ids || []).map(function(id){ return genreMap[id]; }).filter(Boolean).join(' ');
+    var sourceText = (movie.title || '') + ' ' + genreNames + ' ' + (movie.overview || '');
+    var tags = extractTerms(sourceText, 6);
+    if (!tags.length) return;
+
+    document.getElementById('searchInput').value = tags.join(', ');
+    seedBox.classList.add('seeding');
+    if (seedText) seedText.textContent = 'buscando parecidos…';
+    performSearch(tags);
+    setTimeout(function(){
+      seedBox.classList.remove('seeding');
+      if (seedText) seedText.textContent = 'solte um filme aqui pra achar parecidos';
+    }, 1800);
+  }
+
+  function setLoading(isLoading){
+    var btn = document.getElementById('searchBtn');
+    btn.disabled = isLoading;
+    btn.textContent = isLoading ? 'Buscando…' : 'Buscar';
+  }
+
+  // ---------- render ----------
+  function renderTagRow(tags){
+    document.getElementById('tagRow').innerHTML = tags.map(function(t){
+      return '<span class="tag-chip">' + escapeHtml(t) + '</span>';
+    }).join('');
+  }
+  function createCardEl(movie, zone){
+    var div = document.createElement('div');
+    div.className = 'card';
+    div.dataset.id = movie.id;
+    div.dataset.zone = zone;
+    var img = document.createElement('img');
+    img.loading = 'lazy';
+    img.src = movie.poster_path ? IMG_BASE + movie.poster_path : '';
+    img.alt = movie.title || '';
+    div.appendChild(img);
+    if (movie.pct != null){
+      var pct = document.createElement('span');
+      pct.className = 'pct';
+      pct.textContent = movie.pct + '%';
+      div.appendChild(pct);
+    }
+    div.addEventListener('pointerdown', onCardPointerDown);
+    div.addEventListener('click', function(){ if (!div._dragged) openModal(movie); });
+    return div;
+  }
+  function renderAll(){
+    var docBody = document.getElementById('docBody');
+    var dirBody = document.getElementById('direitaBody');
+    var esqBody = document.getElementById('esquerdaBody');
+    docBody.innerHTML = ''; dirBody.innerHTML = ''; esqBody.innerHTML = '';
+    state.doc.forEach(function(m){ docBody.appendChild(createCardEl(m, 'doc')); });
+    state.direita.forEach(function(m){ dirBody.appendChild(createCardEl(m, 'direita')); });
+    state.esquerda.forEach(function(m){ esqBody.appendChild(createCardEl(m, 'esquerda')); });
+  }
+
+  // ---------- modal ----------
+  function openModal(movie){
+    var overlay = document.getElementById('modal');
+    var body = document.getElementById('modalBody');
+    var year = (movie.release_date || '').slice(0, 4);
+    body.innerHTML =
+      '<div class="modal-head">' +
+        '<img class="modal-poster" src="' + (movie.poster_path ? IMG_BASE + movie.poster_path : '') + '" alt="">' +
+        '<div><h2>' + escapeHtml(movie.title || '') + (year ? ' <span class="modal-year">(' + year + ')</span>' : '') + '</h2>' +
+        '<p class="modal-genres">carregando…</p>' +
+        '<div class="modal-badges"><span class="badge-tmdb">TMDb ' + (movie.vote_average || 0).toFixed(1) + '</span></div></div>' +
+      '</div>' +
+      '<p class="modal-overview">' + escapeHtml(movie.overview || 'sem sinopse disponível.') + '</p>';
+    overlay.classList.add('open');
+
+    fetchMovieDetails(movie.id).then(function(det){
+      var genres = det ? (det.genres || []).map(function(g){ return g.name; }).join(', ') : '';
+      var genresEl = body.querySelector('.modal-genres');
+      if (genresEl) genresEl.textContent = genres;
+
+      if (det && det.imdb_id){
+        return fetchImdbRating(det.imdb_id).then(function(r){
+          if (r && r.imdb && r.imdb !== 'N/A'){
+            var badges = body.querySelector('.modal-badges');
+            if (badges) badges.innerHTML += '<span class="badge-imdb">IMDb ' + escapeHtml(r.imdb) + '</span>';
+          }
+        });
+      }
+    });
+  }
+  document.getElementById('closeModal').addEventListener('click', function(){
+    document.getElementById('modal').classList.remove('open');
+  });
+  document.getElementById('modal').addEventListener('click', function(e){
+    if (e.target.id === 'modal') e.currentTarget.classList.remove('open');
+  });
+
+  // ---------- drag entre zonas ----------
+  var dragState = null;
+  function onCardPointerDown(e){
+    var card = e.currentTarget;
+    card._dragged = false;
+    var rect = card.getBoundingClientRect();
+    dragState = {
+      movieId: Number(card.dataset.id),
+      fromZone: card.dataset.zone,
+      startX: e.clientX, startY: e.clientY,
+      w: rect.width, h: rect.height
+    };
+    var ghost = document.getElementById('ghostCard');
+    var img = card.querySelector('img');
+    ghost.innerHTML = img ? img.outerHTML : '';
+    ghost.style.width = rect.width + 'px';
+    ghost.style.height = rect.height + 'px';
+    document.addEventListener('pointermove', onPointerMove);
+    document.addEventListener('pointerup', onPointerUp);
+  }
+  function resolveDropZone(x, y){
+    var seedBox = document.getElementById('seedBox');
+    var sRect = seedBox.getBoundingClientRect();
+    if (x >= sRect.left - 12 && x <= sRect.right + 12 && y >= sRect.top - 12 && y <= sRect.bottom + 12) return 'seed';
+    var filmstrip = document.getElementById('doc');
+    var fRect = filmstrip.getBoundingClientRect();
+    if (y >= fRect.top - 24) return 'doc';
+    var canvas = document.querySelector('.canvas');
+    var cRect = canvas.getBoundingClientRect();
+    if (y < cRect.top - 40) return null;
+    var midX = cRect.left + cRect.width / 2;
+    return x < midX ? 'esquerda' : 'direita';
+  }
+  function setDragOver(zoneName){
+    document.getElementById('esquerda').classList.toggle('drag-over', zoneName === 'esquerda');
+    document.getElementById('direita').classList.toggle('drag-over', zoneName === 'direita');
+    document.getElementById('doc').classList.toggle('drag-over', zoneName === 'doc');
+    document.getElementById('seedBox').classList.toggle('drag-over', zoneName === 'seed');
+  }
+  function onPointerMove(e){
+    if (!dragState) return;
+    var dx = e.clientX - dragState.startX, dy = e.clientY - dragState.startY;
+    if (Math.abs(dx) + Math.abs(dy) > 6){
+      var card = document.querySelector('.card[data-id="' + dragState.movieId + '"][data-zone="' + dragState.fromZone + '"]');
+      if (card){ card._dragged = true; card.style.opacity = '0.25'; }
+      var ghost = document.getElementById('ghostCard');
+      ghost.style.display = 'block';
+      ghost.style.left = e.clientX + 'px';
+      ghost.style.top = e.clientY + 'px';
+      setDragOver(resolveDropZone(e.clientX, e.clientY));
+    }
+  }
+  function onPointerUp(e){
+    if (!dragState) return;
+    document.getElementById('ghostCard').style.display = 'none';
+    document.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('pointerup', onPointerUp);
+    var card = document.querySelector('.card[data-id="' + dragState.movieId + '"][data-zone="' + dragState.fromZone + '"]');
+    if (card) card.style.opacity = '';
+    setDragOver(null);
+
+    var target = resolveDropZone(e.clientX, e.clientY);
+    if (target === 'seed'){
+      var seedMovie = poolCache.get(dragState.movieId);
+      if (seedMovie) seedFromMovie(seedMovie);
+    } else if (target && target !== dragState.fromZone){
+      moveCard(dragState.movieId, dragState.fromZone, target);
+    }
+    dragState = null;
+  }
+
+  function findAndRemove(movieId, zoneName){
+    var list = state[zoneName];
+    var idx = list.findIndex(function(m){ return m.id === movieId; });
+    if (idx === -1) return null;
+    return list.splice(idx, 1)[0];
+  }
+  function backfillDoc(){
+    if (state.doc.length < 10 && state.direita.length){
+      state.direita.sort(function(a, b){ return scoreMovie(b, currentTags) - scoreMovie(a, currentTags); });
+      state.doc.push(state.direita.shift());
+    }
+  }
+  function rescoreAndSort(){
+    state.direita.forEach(function(m){ m.score = scoreMovie(m, currentTags); });
+    state.direita.sort(function(a, b){ return b.score - a.score; });
+    state.direita.forEach(function(m, i){ m.pct = rankToDirPct(i, state.direita.length); });
+    state.doc.forEach(function(m){ m.score = scoreMovie(m, currentTags); });
+    state.doc.sort(function(a, b){ return b.score - a.score; });
+    state.doc.forEach(function(m, i){ m.pct = rankToDocPct(i, state.doc.length); });
+  }
+  function moveCard(movieId, fromZone, toZone){
+    var movie = findAndRemove(movieId, fromZone) || poolCache.get(movieId);
+    if (!movie) return;
+
+    if (toZone === 'doc'){
+      (movie.genre_ids || []).forEach(function(g){ boostedGenres[g] = (boostedGenres[g] || 0) + 18; });
+      movie.pct = 100;
+      state.doc.unshift(movie);
+      if (state.doc.length > 10){
+        var weakest = state.doc.reduce(function(a, b){ return a.pct <= b.pct ? a : b; });
+        findAndRemove(weakest.id, 'doc');
+        weakest.pct = 65;
+        state.direita.unshift(weakest);
+      }
+    } else if (toZone === 'direita'){
+      movie.pct = 65;
+      state.direita.unshift(movie);
+      backfillDoc();
+    } else {
+      delete movie.pct;
+      state.esquerda.unshift(movie);
+      backfillDoc();
+    }
+
+    rescoreAndSort();
+    renderAll();
+  }
+
+  // ---------- init ----------
+  document.getElementById('searchBtn').addEventListener('click', runSearch);
+  document.getElementById('searchInput').addEventListener('keydown', function(e){
+    if (e.key === 'Enter') runSearch();
+  });
+})();
+</script>
+</body>
+</html>
